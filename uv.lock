@@ -332,7 +332,7 @@ wheels = [
 [[package]]
 name = "entirius-django-notifications"
 version = "0.3.0"
-source = { git = "https://github.com/entirius/entirius-django-notifications?branch=develop#d50b1eaf8e4128283adea74a55ddbb5d4b56c13b" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "celery" },
     { name = "django", version = "5.2.19", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -344,6 +344,10 @@ dependencies = [
     { name = "entirius-django-utils" },
     { name = "entirius-py-idx-normalizator" },
     { name = "pydantic" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/72/6c/2b36bcc9d19848fca61584117d92a70baa46603269a0ab9948ae996b1e0c/entirius_django_notifications-0.3.0.tar.gz", hash = "sha256:be641b9bbecb711ba648714bfd05f21a700dc275ac333349a4ba6d025f68b2f1", size = 99415, upload-time = "2026-11-29T17:10:11.835Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/91/4e/2d6c2724f4a8f28b619d0a6b3bc27eea502af983be18dbd81381a37f0a54/entirius_django_notifications-0.3.0-py3-none-any.whl", hash = "sha256:3cab88077ba4c35308674cd69c4998df060bcb942ed20aebd6c3585c237bdff1", size = 38353, upload-time = "2026-11-29T17:10:10.983Z" },
 ]
 
 [[package]]
@@ -408,7 +412,7 @@ requires-dist = [
     { name = "djangorestframework-simplejwt", specifier = ">=5.3" },
     { name = "drf-spectacular", specifier = ">=0.27" },
     { name = "entirius-django-access", marker = "extra == 'access'", specifier = ">=1.1.0" },
-    { name = "entirius-django-notifications", marker = "extra == 'notifications'", git = "https://github.com/entirius/entirius-django-notifications?branch=develop" },
+    { name = "entirius-django-notifications", marker = "extra == 'notifications'", specifier = ">=0.3.0" },
     { name = "entirius-django-utils", specifier = ">=2.4.0" },
     { name = "pre-commit", marker = "extra == 'dev'" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'test'", specifier = ">=3.1" },

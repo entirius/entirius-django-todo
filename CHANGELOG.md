@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — 0.1.0
+## 0.1.0 — 2026-11-29
 
 First release. Tasks for people: any module gives a person something to do by a date, about any object.
 
