@@ -29,12 +29,15 @@ Read first: `docs/install.md` (host) · `docs/api.md` (caller) · `docs/concept.
 
 ```
 src/django_todo/
-├── apps.py  enums.py (Kind, Status, Due)  settings.py (read at import)  signals.py  gdpr.py  admin.py (read-only)
+├── apps.py  enums.py (Kind, Status, CallResult, Due)  settings.py (read at import)  signals.py  gdpr.py  admin.py (read-only)
 ├── models/        task
 ├── schemas/       requests.py  responses.py
 ├── api/admin/     views/task_views.py  views/_base.py  urls.py
 ├── urls.py        api/todo/v2/admin/<channel_idx>/ → api.admin.urls
-├── services/      task_service (the only writer of Task)  reminder_service (remind_due)
+├── services/      task_service (the only writer of Task)  manual_service (a person's writes through the API: refs,
+│                  label, call result, next attempt, assignment notice)  ref_service (describe_refs)
+│                  assignment_service (the notice)  report_service (phone results per person and day)
+│                  reminder_service (remind_due)
 └── tasks/         remind.py (beat, QueueOnce)          queue `todo_default`
 ```
 
@@ -43,7 +46,7 @@ src/django_todo/
 | A setting's name, default, meaning (`TODO_QUEUE_DEFAULT`, `TODO_REMIND_BATCH`) | `settings.py`; the table in `docs/install.md` |
 | Host wiring: app, URLs, beat entry, queue | `docs/install.md` |
 | Request / response shape, auth, errors | `docs/api.md`; `schemas/`; `docs/openapi.yaml` (static export) |
-| Dedup, the local day, reminders, signals, GDPR — why | `docs/concept.md` |
+| Dedup, the local day, reminders, the call result, references described by their module, the assignment notice, signals, GDPR — why | `docs/concept.md` |
 | Running the reminder, erasing a subject | `docs/operations.md` |
 | Which test file covers what | `docs/testing.md` |
 | What changed and why | `CHANGELOG.md` |

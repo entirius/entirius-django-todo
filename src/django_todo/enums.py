@@ -19,6 +19,17 @@ class Status(models.TextChoices):
     CANCELLED = "cancelled", "Cancelled"
 
 
+class CallResult(models.TextChoices):
+    """What came of a phone task; empty on every other kind and on phone tasks closed before 0.2.0."""
+
+    NOT_ANSWERED = "not_answered", "Not answered"
+    ANSWERED = "answered", "Answered"
+    CALL_BACK = "call_back", "Call back"
+    WRONG_NUMBER = "wrong_number", "Wrong number"
+    NOT_INTERESTED = "not_interested", "Not interested"
+    MEETING_BOOKED = "meeting_booked", "Meeting booked"
+
+
 class Due(models.TextChoices):
     """Buckets of `due_at` on the caller's local day."""
 

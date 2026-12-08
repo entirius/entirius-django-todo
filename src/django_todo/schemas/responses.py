@@ -29,12 +29,22 @@ class TaskResponse(BaseModel):
     owner: UserRef | None = Field(description="Who does it; null = nobody.", examples=[None])
     status: str = Field(description="open, done or cancelled.", examples=["open"])
     outcome: str = Field(description="What happened, or why it was cancelled.", examples=[""])
+    result: str = Field(description="Call result of a done phone task; empty otherwise.", examples=["not_answered"])
+    follows_id: int | None = Field(description="The task this one is the next attempt of.", examples=[None])
     done_at: datetime | None = Field(description="When it was closed.", examples=[None])
     done_by: str = Field(description="Username of who closed it.", examples=[""])
     created_by: str = Field(description="Username or system actor that created it.", examples=["anna"])
     source: str = Field(description="Machine tag of the creator.", examples=["manual"])
     created: datetime = Field(
         validation_alias="created_at", description="When it was created.", examples=["2026-11-13T08:00:00Z"]
+    )
+    contact_name: str = Field(
+        default="", description="Name of the contact from its module; empty when unknown.", examples=["Jan Kowalski"]
+    )
+    contact_phone: str = Field(
+        default="",
+        description="Phone of the contact from its module; empty when unknown.",
+        examples=["+48 600 000 000"],
     )
 
     @field_validator("owner", mode="before")

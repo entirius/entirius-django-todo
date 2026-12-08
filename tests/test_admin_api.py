@@ -42,7 +42,8 @@ def test_create_defaults_the_owner_to_the_caller_and_returns_the_row(staff_api, 
     )
     assert set(body) == {
         "id", "subject_ref", "subject_label", "contact_ref", "kind", "title", "note", "due_at", "owner", "status",
-        "outcome", "done_at", "done_by", "created_by", "source", "created",
+        "outcome", "result", "follows_id", "done_at", "done_by", "created_by", "source", "created", "contact_name",
+        "contact_phone",
     }  # fmt: skip
 
 
@@ -117,7 +118,7 @@ def test_patch_changes_whitelisted_fields_only(staff_api, other_staff):
 
 
 def test_done_stores_the_outcome_and_emits_task_closed(staff_api, django_capture_on_commit_callbacks):
-    task = make_task()
+    task = make_task(kind="todo")
     closed = []
 
     def receiver(sender, task, **kwargs):
@@ -135,7 +136,7 @@ def test_done_stores_the_outcome_and_emits_task_closed(staff_api, django_capture
 
 
 def test_done_twice_is_409_then_reopen_and_cancel(staff_api):
-    task = make_task()
+    task = make_task(kind="meeting")
     assert staff_api.post(api_url(f"tasks/{task.pk}/done/"), {}, format="json").status_code == 200
     again = staff_api.post(api_url(f"tasks/{task.pk}/done/"), {}, format="json")
     assert again.status_code == 409
