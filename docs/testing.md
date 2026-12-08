@@ -24,6 +24,12 @@ access-ownership files skip.
   null; validation; list filters (`owner=me|none|<id>`, `due` + `tz`, `status`, pagination) and bad queries;
   PATCH whitelist; `done/` stores the outcome and emits `task_closed`; 409s; reopen; cancel; no DELETE; 404 for
   another channel; 401 / 403.
+- `test_phone_work.py` — `done/` of a phone task refused without a result, then result, contact and the next
+  attempt (owner, due, `follows`) and `task_closed` with `result`; a logged call in one request, a refused result
+  creating nothing; results per person and local day; list rows with contact name, phone and label from one
+  `describe_refs` round; label from the reference, a missing reference refused, an unknown one accepted; the
+  assignment notice to another person and never to yourself; a lost notice never fails the task; `result` refused
+  on other kinds and for unknown values.
 - `test_admin.py` — the Django admin lists tasks and refuses add and change.
 - `test_access_ownership.py` — every admin route carries an area of this app.
 - `test_openapi.py` — `spectacular --validate --fail-on-warn`.

@@ -7,7 +7,7 @@ from django.db import models
 from django.db.models import Q
 from django_utils.models.base_model import BaseModel
 
-from django_todo.enums import Kind, Status
+from django_todo.enums import CallResult, Kind, Status
 
 
 class Task(BaseModel):
@@ -26,7 +26,11 @@ class Task(BaseModel):
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.OPEN)
+    # The note of what happened (or why it was cancelled); `result` is the structured result of a phone task.
     outcome = models.TextField(blank=True, default="")
+    result = models.CharField(max_length=16, choices=CallResult.choices, blank=True, default="")
+    # The task this one is the next attempt of (a call result with `next_attempt_at`).
+    follows = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     done_at = models.DateTimeField(null=True, blank=True)
     done_by = models.CharField(max_length=150, blank=True, default="")
     # A username or a system actor (`rule:…`, `reply`).

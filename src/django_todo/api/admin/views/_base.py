@@ -55,10 +55,12 @@ def parse(schema: type[SchemaT], data: object, location: Literal["body", "query"
 
 @contextmanager
 def service_errors(field: str) -> Iterator[None]:
-    """A refused state change → 409; a refused value (owner, kind) → 400 on `field`."""
+    """A refused state change → 409; a refused value → 400 on the field the service names, else on `field`."""
     try:
         yield
     except task_service.TaskStateError as exc:
         raise Conflict(str(exc)) from None
+    except task_service.FieldError as exc:
+        raise DRFValidationError({exc.field: [str(exc)]}) from None
     except ValueError as exc:
         raise DRFValidationError({field: [str(exc)]}) from None

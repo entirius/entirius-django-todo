@@ -15,7 +15,7 @@ from django.db.models import Count, F, Q, QuerySet
 from django.dispatch import Signal
 from django.utils import timezone
 
-from django_todo.enums import Due, Kind, Status
+from django_todo.enums import CallResult, Due, Kind, Status
 from django_todo.models import Task
 from django_todo.signals import task_closed, task_created, task_reopened
 
@@ -32,6 +32,14 @@ UPCOMING_DAYS = 7
 
 class TaskStateError(ValueError):
     """The task's status does not allow the change (closing a closed task, reopening an open one)."""
+
+
+class FieldError(ValueError):
+    """A refused value of one request field; `field` names it."""
+
+    def __init__(self, field: str, message: str) -> None:
+        super().__init__(message)
+        self.field = field
 
 
 @dataclass(frozen=True)
@@ -56,17 +64,19 @@ def create(
     created_by: str,
     source: str = "",
     dedup_key: str | None = None,
+    follows: Task | None = None,
 ) -> Task:
     """A new open task; with a `dedup_key` that matches an open task of the channel, that task unchanged.
 
-    Raises `ValueError` for an unknown kind or an owner that is not an active staff user.
+    Raises `ValueError` for an unknown kind or an owner that is not an active staff user. `follows`: the task this
+    one is the next attempt of.
     """
     if dedup_key and (existing := _open_with_key(channel_idx, dedup_key)) is not None:
         return existing
     task = Task(
         channel_idx=channel_idx, subject_ref=subject_ref, subject_label=subject_label, contact_ref=contact_ref,
         kind=Kind(kind).value, title=title, note=note, due_at=due_at, owner_id=_assignable(owner_id),
-        created_by=created_by, source=source, dedup_key=dedup_key or None,
+        created_by=created_by, source=source, dedup_key=dedup_key or None, follows=follows,
     )  # fmt: skip
     return _insert(task)
 
@@ -118,22 +128,37 @@ def update(task: Task, updates: dict[str, Any]) -> Task:
     return task
 
 
-def close(task: Task, *, outcome: str, actor: str) -> Task:
-    """Done with what happened. Raises `TaskStateError` when the task is not open."""
-    return _finish(task, Status.DONE, outcome=outcome, actor=actor)
+def close(task: Task, *, outcome: str, actor: str, result: str = "", contact_ref: str | None = None) -> Task:
+    """Done with what happened; `result` (a `CallResult`) only on a phone task, `contact_ref` replaces the contact
+    when given. Raises `TaskStateError` when the task is not open, `FieldError` for a result it cannot take."""
+    changes = {"outcome": outcome, "result": _result_of(task, result)}
+    if contact_ref is not None:
+        changes["contact_ref"] = contact_ref
+    return _finish(task, Status.DONE, changes, actor=actor)
+
+
+def _result_of(task: Task, result: str) -> str:
+    if not result:
+        return ""
+    if task.kind != Kind.PHONE:
+        raise FieldError("result", "Only a phone task takes a call result.")
+    try:
+        return CallResult(result).value
+    except ValueError:
+        raise FieldError("result", f"Unknown call result {result!r}.") from None
 
 
 def cancel(task: Task, *, actor: str, reason: str = "") -> Task:
     """Cancelled — a mistake or no longer needed; the reason is the outcome. Raises `TaskStateError`."""
-    return _finish(task, Status.CANCELLED, outcome=reason, actor=actor)
+    return _finish(task, Status.CANCELLED, {"outcome": reason}, actor=actor)
 
 
-def _finish(task: Task, status: Status, *, outcome: str, actor: str) -> Task:
-    changes = {"status": status, "outcome": outcome, "done_at": timezone.now(), "done_by": actor}
-    if not Task.objects.filter(pk=task.pk, status=Status.OPEN).update(**changes, modified_at=timezone.now()):
+def _finish(task: Task, status: Status, changes: dict[str, Any], *, actor: str) -> Task:
+    closing = {**changes, "status": status, "done_at": timezone.now(), "done_by": actor, "modified_at": timezone.now()}
+    if not Task.objects.filter(pk=task.pk, status=Status.OPEN).update(**closing):
         raise TaskStateError("Only an open task can be closed.")
     task.refresh_from_db()
-    _send_on_commit(task_closed, task)
+    _send_on_commit(task_closed, task, result=task.result)
     return task
 
 
@@ -159,8 +184,8 @@ def reopen(task: Task, *, actor: str) -> Task:
     return task
 
 
-def _send_on_commit(signal: Signal, task: Task) -> None:
-    transaction.on_commit(lambda: signal.send(sender=Task, task=task))
+def _send_on_commit(signal: Signal, task: Task, **extra: Any) -> None:
+    transaction.on_commit(lambda: signal.send(sender=Task, task=task, **extra))
 
 
 def get_task(channel_idx: str, pk: int) -> Task:
