@@ -1,6 +1,6 @@
 [project]
 name = "entirius-django-todo"
-version = "0.1.0"
+version = "0.2.0"
 description = "Tasks for people with a due date, about any object, with a today list and due reminders for Entirius"
 keywords = ["django", "tasks", "todo", "reminders", "crm", "celery", "entirius"]
 classifiers = [

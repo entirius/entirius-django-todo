@@ -3,4 +3,4 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """Tasks with due dates and reminders for the Volkanos platform: one owner, one subject, one "today" view"""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
