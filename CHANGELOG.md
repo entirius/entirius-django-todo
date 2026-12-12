@@ -1,24 +1,34 @@
 # Changelog
 
-## [Unreleased]
+## Unreleased
 
-Phone work for the sales funnel (roadmap 00016, F15-F17, F19).
+### Added
 
-- Call result: `Task.result` (`CallResult`: `not_answered`, `answered`, `call_back`, `wrong_number`,
-  `not_interested`, `meeting_booked`) and `Task.follows` (migration `0002_call_result`; existing rows: empty, null).
-  `POST tasks/<id>/done/` takes `result`, `contact_ref` and `next_attempt_at` besides `outcome`; `POST tasks/` takes
-  `done` to create a task already done (a logged call, one request). **A phone task closed through the API needs a
-  `result`** (400 otherwise); `next_attempt_at` opens the next phone task "Call again" for the owner.
-  `task_service.close()` takes `result` and `contact_ref`, both optional. `task_closed` carries `result`.
-- `report_service.phone_results_per_person_day(channel_idx, span, zone)`: done phone tasks with a result per
-  `done_by` and local day.
+- Call result: `Task.result` (`CallResult`: `not_answered`, `answered`, `call_back`, `wrong_number`, `not_interested`,
+  `meeting_booked`) and `Task.follows` (migration `0002_call_result`; existing rows: empty, null). `POST
+  tasks/<id>/done/` takes `result`, `contact_ref` and `next_attempt_at` besides `outcome`; `POST tasks/` takes `done`
+  to create a task already done (a logged call, one request). `next_attempt_at` opens the next phone task "Call again"
+  for the owner. `task_service.close()` takes `result` and `contact_ref`, both optional. `task_closed` carries
+  `result`.
+- `report_service.phone_results_per_person_day(channel_idx, span, zone)`: done phone tasks with a result per `done_by`
+  and local day.
 - `describe_refs` signal (synchronous, `channel_idx`, `refs`): owning modules describe references. List, today and
   task responses carry `contact_name` and `contact_phone` and fill an empty `subject_label` (one round per page).
-- `POST tasks/` without `subject_label` takes the label from the reference; a reference its module refuses (missing
-  in the channel, malformed) is a 400 on `subject_ref` / `contact_ref`; refs no module answers for stay accepted.
-- Assignment notice: a task created for, re-assigned to, or opened as the next attempt for another person gives
-  that person one bell-only notification (kind, subject label, due day; never the free text), on commit; a failure
-  is logged, never undoes the task.
+- `POST tasks/` without `subject_label` takes the label from the reference; a reference its module refuses (missing in
+  the channel, malformed) is a 400 on `subject_ref` / `contact_ref`; refs no module answers for stay accepted.
+- Assignment notice: a task created for, re-assigned to, or opened as the next attempt for another person gives that
+  person one bell-only notification (kind, subject label, due day; never the free text), on commit; a failure is
+  logged, never undoes the task.
+
+### Changed
+
+- **A phone task closed through the API needs a `result`**: `POST tasks/<id>/done/` without one answers 400. Tasks of
+  the other kinds close as before.
+
+### Upgrade
+
+- `manage.py migrate` (`0002_call_result`). A client that closes phone tasks sends `result` from now on; the CMS does
+  from 3.11.0.
 
 ## 0.1.0 — 2026-11-29
 
