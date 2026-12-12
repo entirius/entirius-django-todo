@@ -7,7 +7,8 @@ paths:
     get:
       operationId: todo_tasks_list
       description: Soonest due first, no deadline last; paginated (`page`, `page_size`
-        ≤ 100).
+        ≤ 100). Rows carry the contact's name and phone, and an empty subject label
+        filled in, from the module owning the reference.
       summary: List tasks of the channel
       parameters:
       - in: path
@@ -87,7 +88,11 @@ paths:
     post:
       operationId: todo_tasks_create
       description: 'The owner defaults to the caller; `owner_id: null` creates an
-        unowned task.'
+        unowned task. An empty `subject_label` takes the label of the module owning
+        `subject_ref`; a reference that module refuses (missing in the channel, malformed)
+        is a 400 on `subject_ref` / `contact_ref`. `done` creates it already done,
+        as `done/` would close it (a logged call). An owner other than the caller
+        gets a bell notification.'
       summary: Create a task
       parameters:
       - in: path
@@ -163,7 +168,8 @@ paths:
     patch:
       operationId: todo_tasks_update
       description: 'Only the fields sent change: title, note, due_at, kind, owner_id.
-        A new due date is reminded again.'
+        A new due date is reminded again; a new owner other than the caller gets a
+        bell notification.'
       summary: Edit a task
       parameters:
       - in: path
@@ -257,6 +263,9 @@ paths:
   /api/todo/v2/admin/{channel_idx}/tasks/{id}/done/:
     post:
       operationId: todo_tasks_done
+      description: A phone task needs `result`; only a phone task takes `result` and
+        `next_attempt_at`, which opens the next phone task. `contact_ref` sets who
+        was called.
       summary: Mark a task done with its outcome
       parameters:
       - in: path
@@ -375,6 +384,18 @@ paths:
           description: No response body
 components:
   schemas:
+    CallResult:
+      description: What came of a phone task; empty on every other kind and on phone
+        tasks closed before 0.2.0.
+      enum:
+      - not_answered
+      - answered
+      - call_back
+      - wrong_number
+      - not_interested
+      - meeting_booked
+      title: CallResult
+      type: string
     Kind:
       enum:
       - mail
@@ -443,6 +464,40 @@ components:
           type: string
       title: TaskCancelRequest
       type: object
+    TaskCompletion:
+      additionalProperties: false
+      description: How the task ended. A phone task needs `result`; only a phone task
+        takes `result` and `next_attempt_at`.
+      properties:
+        outcome:
+          default: ''
+          description: Note on what happened.
+          examples:
+          - Asked to call after 3 pm.
+          title: Outcome
+          type: string
+        result:
+          anyOf:
+          - $ref: '#/components/schemas/CallResult'
+          - type: 'null'
+          default: null
+          description: 'Call result of a phone task: not_answered, answered, call_back,
+            wrong_number, not_interested, meeting_booked.'
+          examples:
+          - not_answered
+        next_attempt_at:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          default: null
+          description: Opens the next phone task ("Call again") due then, same subject
+            and contact, for the task's owner (the caller when it has none).
+          examples:
+          - '2026-12-10T09:00:00+01:00'
+          title: Next Attempt At
+      title: TaskCompletion
+      type: object
     TaskCreateRequest:
       additionalProperties: false
       properties:
@@ -456,7 +511,8 @@ components:
           type: string
         subject_label:
           default: ''
-          description: What the list shows for the subject.
+          description: What the list shows for the subject; empty = the label of the
+            module owning the subject.
           examples:
           - Example Ltd
           maxLength: 255
@@ -510,6 +566,14 @@ components:
           examples:
           - 7
           title: Owner Id
+        done:
+          anyOf:
+          - $ref: '#/components/schemas/TaskCompletion'
+          - type: 'null'
+          default: null
+          description: Create it already done (a logged call) with this completion.
+          examples:
+          - null
       required:
       - subject_ref
       - title
@@ -520,11 +584,41 @@ components:
       properties:
         outcome:
           default: ''
-          description: What happened.
+          description: Note on what happened.
           examples:
-          - Agreed on a demo next week.
+          - Asked to call after 3 pm.
           title: Outcome
           type: string
+        result:
+          anyOf:
+          - $ref: '#/components/schemas/CallResult'
+          - type: 'null'
+          default: null
+          description: 'Call result of a phone task: not_answered, answered, call_back,
+            wrong_number, not_interested, meeting_booked.'
+          examples:
+          - not_answered
+        next_attempt_at:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          default: null
+          description: Opens the next phone task ("Call again") due then, same subject
+            and contact, for the task's owner (the caller when it has none).
+          examples:
+          - '2026-12-10T09:00:00+01:00'
+          title: Next Attempt At
+        contact_ref:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          default: null
+          description: Who was called; omitted = unchanged.
+          examples:
+          - leads.Contact:7
+          title: Contact Ref
       title: TaskDoneRequest
       type: object
     TaskListResponse:
@@ -638,6 +732,20 @@ components:
           - ''
           title: Outcome
           type: string
+        result:
+          description: Call result of a done phone task; empty otherwise.
+          examples:
+          - not_answered
+          title: Result
+          type: string
+        follows_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: The task this one is the next attempt of.
+          examples:
+          - null
+          title: Follows Id
         done_at:
           anyOf:
           - format: date-time
@@ -672,6 +780,20 @@ components:
           format: date-time
           title: Created
           type: string
+        contact_name:
+          default: ''
+          description: Name of the contact from its module; empty when unknown.
+          examples:
+          - Jan Kowalski
+          title: Contact Name
+          type: string
+        contact_phone:
+          default: ''
+          description: Phone of the contact from its module; empty when unknown.
+          examples:
+          - +48 600 000 000
+          title: Contact Phone
+          type: string
       required:
       - id
       - subject_ref
@@ -684,6 +806,8 @@ components:
       - owner
       - status
       - outcome
+      - result
+      - follows_id
       - done_at
       - done_by
       - created_by

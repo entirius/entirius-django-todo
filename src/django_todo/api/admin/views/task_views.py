@@ -13,6 +13,7 @@ from django_todo.api.admin.views._base import ERROR_RESPONSES, TAGS, TaskAdminVi
 from django_todo.models import Task
 from django_todo.schemas.requests import (
     TaskCancelRequest,
+    TaskCompletion,
     TaskCreateRequest,
     TaskDoneRequest,
     TaskListQuery,
@@ -20,9 +21,10 @@ from django_todo.schemas.requests import (
     TodayQuery,
 )
 from django_todo.schemas.responses import TaskListResponse, TaskResponse, TodayResponse
-from django_todo.services import task_service
+from django_todo.services import manual_service, ref_service, task_service
+from django_todo.services.manual_service import Completion
+from django_todo.services.ref_service import RefInfo
 
-MANUAL_SOURCE = "manual"
 TZ_PARAMETER = OpenApiParameter("tz", str, description="IANA time zone of the caller's day; default UTC.")
 
 
@@ -39,8 +41,30 @@ def _owner_filter(value: str | None, request: Request) -> int | str | None:
     return int(value) if value and value.isdigit() else value
 
 
+def _rows(channel_idx: str, tasks: list[Task]) -> list[TaskResponse]:
+    """Response rows with the contact's name and phone and, for an empty label, the subject's: one
+    `describe_refs` round for all rows."""
+    described = ref_service.describe_tasks(channel_idx, tasks)
+    return [_row(task, described) for task in tasks]
+
+
+def _row(task: Task, described: dict[str, RefInfo]) -> TaskResponse:
+    contact = described.get(task.contact_ref, RefInfo())
+    extra = {"contact_name": contact.label, "contact_phone": contact.phone}
+    if not task.subject_label and task.subject_ref in described:
+        extra["subject_label"] = described[task.subject_ref].label
+    return TaskResponse.model_validate(task).model_copy(update=extra)
+
+
 def _task_payload(task: Task, code: int = status.HTTP_200_OK) -> Response:
-    return Response(TaskResponse.model_validate(task).model_dump(mode="json"), status=code)
+    (row,) = _rows(task.channel_idx, [task])
+    return Response(row.model_dump(mode="json"), status=code)
+
+
+def _completion(body: TaskCompletion, contact_ref: str | None = None) -> Completion:
+    return Completion(
+        outcome=body.outcome, result=body.result or "", contact_ref=contact_ref, next_attempt_at=body.next_attempt_at
+    )
 
 
 class TaskListView(TaskAdminView):
@@ -48,7 +72,8 @@ class TaskListView(TaskAdminView):
         tags=TAGS,
         operation_id="todo_tasks_list",
         summary="List tasks of the channel",
-        description="Soonest due first, no deadline last; paginated (`page`, `page_size` ≤ 100).",
+        description="Soonest due first, no deadline last; paginated (`page`, `page_size` ≤ 100). Rows carry the "
+        "contact's name and phone, and an empty subject label filled in, from the module owning the reference.",
         parameters=[
             OpenApiParameter("owner", str, description="`me`, `none` (unowned) or a user id."),
             OpenApiParameter("status", str, enum=["open", "done", "cancelled"], description="Only this status."),
@@ -75,7 +100,7 @@ class TaskListView(TaskAdminView):
             count=paginator.page.paginator.count,
             next=paginator.get_next_link(),
             previous=paginator.get_previous_link(),
-            results=[TaskResponse.model_validate(task) for task in page],
+            results=_rows(channel_idx, page),
         )
         return Response(payload.model_dump(mode="json"))
 
@@ -83,19 +108,21 @@ class TaskListView(TaskAdminView):
         tags=TAGS,
         operation_id="todo_tasks_create",
         summary="Create a task",
-        description="The owner defaults to the caller; `owner_id: null` creates an unowned task.",
+        description="The owner defaults to the caller; `owner_id: null` creates an unowned task. An empty "
+        "`subject_label` takes the label of the module owning `subject_ref`; a reference that module refuses (missing "
+        "in the channel, malformed) is a 400 on `subject_ref` / `contact_ref`. `done` creates it already done, as "
+        "`done/` would close it (a logged call). An owner other than the caller gets a bell notification.",
         request=TaskCreateRequest,
         responses={201: TaskResponse, **ERROR_RESPONSES},
     )
     def post(self, request: Request, channel_idx: str) -> Response:
         body = parse(TaskCreateRequest, request.data)
-        fields = body.model_dump()
+        fields = body.model_dump(exclude={"done"})
         if "owner_id" not in body.model_fields_set:
             fields["owner_id"] = request.user.pk
+        done = _completion(body.done) if body.done is not None else None
         with service_errors("owner_id"):
-            task = task_service.create(
-                channel_idx=channel_idx, created_by=request.user.get_username(), source=MANUAL_SOURCE, **fields
-            )
+            task = manual_service.create(channel_idx, fields, actor=request.user, done=done)
         return _task_payload(task_service.get_task(channel_idx, task.pk), status.HTTP_201_CREATED)
 
 
@@ -113,14 +140,15 @@ class TaskDetailView(TaskAdminView):
         tags=TAGS,
         operation_id="todo_tasks_update",
         summary="Edit a task",
-        description="Only the fields sent change: title, note, due_at, kind, owner_id. A new due date is reminded again.",
+        description="Only the fields sent change: title, note, due_at, kind, owner_id. A new due date is reminded again; "
+        "a new owner other than the caller gets a bell notification.",
         request=TaskUpdateRequest,
         responses={200: TaskResponse, **ERROR_RESPONSES},
     )
     def patch(self, request: Request, channel_idx: str, pk: int) -> Response:
         updates = parse(TaskUpdateRequest, request.data).model_dump(exclude_unset=True)
         with service_errors("owner_id"):
-            task = task_service.update(self.task(channel_idx, pk), updates)
+            task = manual_service.update(self.task(channel_idx, pk), updates, actor=request.user)
         return _task_payload(task)
 
 
@@ -129,14 +157,16 @@ class TaskDoneView(TaskAdminView):
         tags=TAGS,
         operation_id="todo_tasks_done",
         summary="Mark a task done with its outcome",
+        description="A phone task needs `result`; only a phone task takes `result` and `next_attempt_at`, which "
+        "opens the next phone task. `contact_ref` sets who was called.",
         request=TaskDoneRequest,
         responses={200: TaskResponse, 409: None, **ERROR_RESPONSES},
     )
     def post(self, request: Request, channel_idx: str, pk: int) -> Response:
         body = parse(TaskDoneRequest, request.data or {})
         with service_errors("outcome"):
-            task = task_service.close(
-                self.task(channel_idx, pk), outcome=body.outcome, actor=request.user.get_username()
+            task = manual_service.complete(
+                self.task(channel_idx, pk), _completion(body, body.contact_ref), actor=request.user
             )
         return _task_payload(task)
 
@@ -190,6 +220,6 @@ class TodayView(TaskAdminView):
             overdue=summary.overdue,
             today=summary.today,
             upcoming_7d=summary.upcoming_7d,
-            results=[TaskResponse.model_validate(task) for task in summary.rows],
+            results=_rows(channel_idx, summary.rows),
         )
         return Response(payload.model_dump(mode="json"))
